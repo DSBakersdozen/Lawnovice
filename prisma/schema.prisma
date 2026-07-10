@@ -1,0 +1,357 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENT
+  LAWYER
+  ADMIN
+}
+
+enum LawyerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum BookingStatus {
+  DRAFT
+  PAYMENT_PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  REFUND_REVIEW
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum ConsultationType {
+  VIDEO
+  PHONE
+}
+
+enum LegalLineStatus {
+  PAYMENT_PENDING
+  MATCHING
+  CALLING
+  CONNECTED
+  COMPLETED
+  FAILED
+  REFUND_REVIEW
+}
+
+enum LegalLineAttemptStatus {
+  QUEUED
+  INITIATED
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  BUSY
+  NO_ANSWER
+  FAILED
+}
+
+enum PayoutStatus {
+  PENDING
+  PAID
+  HELD
+  DISPUTED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          Role      @default(CLIENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  clientProfile ClientProfile?
+  lawyerProfile LawyerProfile?
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model ClientProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  phone     String?
+  city      String?
+  state     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookings          ConsultationBooking[]
+  legalLineRequests LegalLineRequest[]
+  reviews           Review[]
+}
+
+model LawyerProfile {
+  id                      String       @id @default(cuid())
+  userId                  String       @unique
+  slug                    String       @unique
+  headline                String
+  bio                     String       @db.Text
+  city                    String
+  state                   String
+  phone                   String
+  languages               String[]
+  barCouncilId            String
+  enrolmentNumber         String
+  experienceYears         Int
+  consultationFeePaise    Int
+  legalLineFeePaise       Int
+  isLegalLineAvailable    Boolean      @default(false)
+  status                  LawyerStatus @default(PENDING)
+  approvedAt              DateTime?
+  rejectedReason          String?
+  averageRating           Decimal      @default(0) @db.Decimal(3, 2)
+  reviewCount             Int          @default(0)
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
+
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialties       LawyerSpecialty[]
+  credentials       LawyerCredential[]
+  availabilitySlots AvailabilitySlot[]
+  bookings          ConsultationBooking[]
+  legalLineAttempts LegalLineAttempt[]
+  reviews           Review[]
+}
+
+model Specialty {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lawyers           LawyerSpecialty[]
+  legalLineRequests LegalLineRequest[]
+}
+
+model LawyerSpecialty {
+  lawyerId    String
+  specialtyId String
+
+  lawyer    LawyerProfile @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+  specialty Specialty     @relation(fields: [specialtyId], references: [id], onDelete: Cascade)
+
+  @@id([lawyerId, specialtyId])
+}
+
+model LawyerCredential {
+  id         String   @id @default(cuid())
+  lawyerId   String
+  title      String
+  fileUrl    String
+  status     String   @default("PENDING")
+  uploadedAt DateTime @default(now())
+
+  lawyer LawyerProfile @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+}
+
+model AvailabilitySlot {
+  id        String   @id @default(cuid())
+  lawyerId  String
+  startsAt  DateTime
+  endsAt    DateTime
+  isBooked  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  lawyer   LawyerProfile          @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+  bookings ConsultationBooking[]
+
+  @@index([lawyerId, startsAt])
+}
+
+model ConsultationBooking {
+  id                   String           @id @default(cuid())
+  clientId             String
+  lawyerId             String
+  availabilitySlotId   String?
+  consultationType     ConsultationType @default(VIDEO)
+  status               BookingStatus    @default(DRAFT)
+  scheduledFor         DateTime
+  durationMinutes      Int              @default(30)
+  issueSummary         String           @db.Text
+  amountPaise          Int
+  platformFeePaise     Int
+  lawyerNetAmountPaise Int
+  payoutStatus         PayoutStatus     @default(PENDING)
+  payoutNotes          String?
+  payoutPaidAt         DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  client           ClientProfile     @relation(fields: [clientId], references: [id])
+  lawyer           LawyerProfile     @relation(fields: [lawyerId], references: [id])
+  availabilitySlot AvailabilitySlot?  @relation(fields: [availabilitySlotId], references: [id])
+  payment          Payment?
+  zoomMeeting      ZoomMeeting?
+  review           Review?
+}
+
+model ZoomMeeting {
+  id             String   @id @default(cuid())
+  bookingId      String   @unique
+  providerId     String
+  topic          String
+  joinUrl        String   @db.Text
+  startUrl       String   @db.Text
+  password       String?
+  startsAt       DateTime
+  createdAt      DateTime @default(now())
+
+  booking ConsultationBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id                 String        @id @default(cuid())
+  bookingId          String?       @unique
+  legalLineRequestId String?       @unique
+  razorpayOrderId    String        @unique
+  razorpayPaymentId  String?
+  status             PaymentStatus @default(CREATED)
+  amountPaise        Int
+  currency           String        @default("INR")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  booking          ConsultationBooking? @relation(fields: [bookingId], references: [id])
+  legalLineRequest LegalLineRequest?    @relation(fields: [legalLineRequestId], references: [id])
+  refunds          Refund[]
+}
+
+model Refund {
+  id               String   @id @default(cuid())
+  paymentId        String
+  razorpayRefundId String?
+  amountPaise      Int
+  reason           String
+  status           String   @default("PENDING")
+  createdAt        DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+}
+
+model LegalLineRequest {
+  id                   String          @id @default(cuid())
+  clientId             String
+  specialtyId          String
+  phone                String
+  issueSummary         String          @db.Text
+  status               LegalLineStatus @default(PAYMENT_PENDING)
+  amountPaise          Int
+  platformFeePaise     Int
+  lawyerNetAmountPaise Int
+  payoutStatus         PayoutStatus    @default(PENDING)
+  payoutNotes          String?
+  payoutPaidAt         DateTime?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  client    ClientProfile      @relation(fields: [clientId], references: [id])
+  specialty Specialty          @relation(fields: [specialtyId], references: [id])
+  payment   Payment?
+  attempts  LegalLineAttempt[]
+}
+
+model LegalLineAttempt {
+  id                 String                 @id @default(cuid())
+  legalLineRequestId String
+  lawyerId           String
+  sequence           Int
+  status             LegalLineAttemptStatus @default(QUEUED)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  legalLineRequest LegalLineRequest @relation(fields: [legalLineRequestId], references: [id], onDelete: Cascade)
+  lawyer           LawyerProfile    @relation(fields: [lawyerId], references: [id])
+  exotelCall       ExotelCall?
+
+  @@unique([legalLineRequestId, sequence])
+}
+
+model ExotelCall {
+  id              String   @id @default(cuid())
+  attemptId       String   @unique
+  callSid         String?  @unique
+  fromNumber      String
+  toNumber        String
+  status          String   @default("queued")
+  rawStatus       String?
+  recordingUrl    String?
+  durationSeconds Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  attempt LegalLineAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  clientId  String
+  lawyerId  String
+  bookingId String?  @unique
+  rating    Int
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+
+  client  ClientProfile        @relation(fields: [clientId], references: [id])
+  lawyer  LawyerProfile        @relation(fields: [lawyerId], references: [id])
+  booking ConsultationBooking? @relation(fields: [bookingId], references: [id])
+}
